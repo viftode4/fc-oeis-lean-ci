@@ -1,0 +1,59 @@
+name: check-lean-module
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: google-deepmind/formal-conjectures git ref to check
+        required: true
+        default: main
+      module:
+        description: Lean module to build, e.g. FormalConjectures.WrittenOnTheWallII.GraphConjecture133
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Free runner disk
+        run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /usr/local/share/boost "$AGENT_TOOLSDIRECTORY"
+
+      - name: Check out upstream
+        uses: actions/checkout@v4
+        with:
+          repository: google-deepmind/formal-conjectures
+          ref: ${{ inputs.ref }}
+          path: fc
+          persist-credentials: false
+
+      - name: Install elan
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      - name: Fetch Mathlib cache
+        working-directory: fc
+        run: |
+          echo "toolchain: $(cat lean-toolchain)"
+          lake exe cache get
+
+      - name: Build module
+        working-directory: fc
+        env:
+          MODULE: ${{ inputs.module }}
+        run: |
+          set -o pipefail
+          lake build "$MODULE" 2>&1 | tee "$RUNNER_TEMP/build.log"
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: ${{ runner.temp }}/build.log
+          if-no-files-found: warn
